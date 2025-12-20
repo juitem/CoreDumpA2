@@ -12,6 +12,7 @@ from plugins.basic import BasicInfoPlugin, StackAnalysisPlugin
 from plugins.memory import ScanMemoryPlugin, HeapIntegrityPlugin
 from plugins.integrity import BitFlipDetectorPlugin
 from plugins.variables import LocalVariablesPlugin
+from plugins.custom import CustomCommandPlugin
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -95,6 +96,7 @@ def main():
         registry.register(HeapIntegrityPlugin)
         registry.register(BitFlipDetectorPlugin)
         registry.register(LocalVariablesPlugin)
+        registry.register(CustomCommandPlugin)
         
         # Conditional Analysis Phase
         # Loop until no new plugins are triggered

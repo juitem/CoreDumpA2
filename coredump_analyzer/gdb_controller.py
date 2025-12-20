@@ -97,6 +97,11 @@ class GDBController:
             # Basic parsing of result records (starts with ^)
             if line.startswith('^'):
                 parsed_results.append(self._parse_mi_record(line))
+            elif line.startswith('~'):
+                # Console stream output, unescape and collect
+                text = line[2:-1] # Remove ~" and closing "
+                text = text.replace(r'\n', '\n').replace(r'\t', '\t').replace(r'\"', '"')
+                parsed_results.append({"type": "console", "payload": text})
         
         return parsed_results
 
