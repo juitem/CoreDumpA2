@@ -1,0 +1,46 @@
+# Tasks
+
+- [x] Planning Core Dump Analysis Tool
+    - [x] Review existing files
+    - [x] Create implementation plan <!-- id: 1 -->
+- [x] Implement Core Analysis Script <!-- id: 2 -->
+    - [x] Setup GDB MI2 controller <!-- id: 3 -->
+    - [x] Implement Extensible Plugin System <!-- id: 8 -->
+    - [x] Implement Basic Analysis Plugin (Threads, Stack) <!-- id: 4 -->
+    - [x] Implement Pattern Scanning & Conditional Triggering <!-- id: 9 -->
+    - [x] Implement report generation <!-- id: 5 -->
+        - [x] Save report to file <!-- id: 10 -->
+        - [x] Organize reports in subfolders <!-- id: 11 -->
+        - [x] Include detailed stack/thread info in report <!-- id: 12 -->
+        - [x] Save execution logs to file <!-- id: 16 -->
+        - [x] Capture GDB DEBUG logs in file <!-- id: 17 -->
+- [x] Debug GDB Symbol Loading <!-- id: 22 -->
+- [x] Refactor: Separate Plugins <!-- id: 13 -->
+    - [x] Move base plugin to `plugins/base.py` <!-- id: 14 -->
+    - [x] Move concrete plugins to `plugins/` modules <!-- id: 15 -->
+- [x] Implement Local Variables Plugin <!-- id: 18 -->
+    - [x] Create `plugins/variables.py` <!-- id: 19 -->
+    - [x] Register plugin in `analyze_core.py` <!-- id: 20 -->
+- [x] Verification <!-- id: 6 -->
+    - [x] Verify with crash_demo core <!-- id: 7 -->
+    - [x] Verify real GDB execution with symbols <!-- id: 21 -->
+- [x] Create Advanced Error Demos <!-- id: 23 -->
+    - [x] Create `demo_stackoverflow.c` <!-- id: 24 -->
+    - [x] Create `demo_doublefree.c` <!-- id: 25 -->
+    - [x] Create `demo_useafterfree.c` <!-- id: 26 -->
+    - [x] Create `demo_bufferoverflow.c` <!-- id: 27 -->
+    - [x] Create `demo_divzero.c` <!-- id: 28 -->
+    - [x] Create `demo_abort.c` <!-- id: 29 -->
+    - [x] Update Makefile <!-- id: 30 -->
+- [x] Organize Demo Environment <!-- id: 31 -->
+    - [x] Create `bin/` and `cores/` directories <!-- id: 32 -->
+    - [x] Update Makefile to output to `bin/` <!-- id: 33 -->
+    - [x] Create `generate_scenarios.sh` to populate `cores/` <!-- id: 34 -->
+- [x] Restructure for Git <!-- id: 35 -->
+    - [x] Create `coredump_demo_plus/src` and move sources <!-- id: 36 -->
+    - [x] Update Makefile to build to `build/bin` <!-- id: 37 -->
+    - [x] Update `generate_scenarios.sh` to use `build/` <!-- id: 38 -->
+    - [x] Update `.gitignore` <!-- id: 39 -->
+- [ ] Archive Documentation <!-- id: 40 -->
+    - [ ] Create `doc/` directory <!-- id: 41 -->
+    - [ ] Copy artifacts to `doc/` <!-- id: 42 -->
