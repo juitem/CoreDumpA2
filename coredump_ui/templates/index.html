@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Core Dump Analyzer</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Core Dump Analyzer</h1>
+            <p>Select a core dump and executable to analyze.</p>
+        </header>
+
+        <div class="card">
+            <form id="analyzeForm">
+                <div class="mode-selection">
+                    <label class="radio-label">
+                        <input type="radio" name="mode" value="server" checked onchange="toggleMode()"> 
+                        Server Path
+                    </label>
+                    <label class="radio-label">
+                        <input type="radio" name="mode" value="upload" onchange="toggleMode()"> 
+                        File Upload
+                    </label>
+                </div>
+
+                <!-- Server Mode Inputs -->
+                <div id="server-inputs" class="input-group">
+                    <label>Core Dump (Server):</label>
+                    <select id="server_core" name="server_core">
+                        <option value="">Loading...</option>
+                    </select>
+
+                    <label>Binary (Server):</label>
+                    <select id="server_bin" name="server_bin">
+                        <option value="">Loading...</option>
+                    </select>
+                </div>
+
+                <!-- Upload Mode Inputs -->
+                <div id="upload-inputs" class="input-group hidden">
+                    <label>Core Dump (Upload):</label>
+                    <input type="file" name="upload_core">
+
+                    <label>Binary (Upload):</label>
+                    <input type="file" name="upload_bin">
+                </div>
+
+                <button type="submit" id="analyzeBtn">Analyze Core Dump</button>
+            </form>
+        </div>
+
+        <div id="result-area" class="hidden">
+            <div class="tabs">
+                <button class="tab-btn active" onclick="openTab('report')">Analysis Report</button>
+                <button class="tab-btn" onclick="openTab('log')">Execution Log</button>
+            </div>
+
+            <div id="report" class="tab-content active">
+                <pre id="report-content">Running analysis...</pre>
+            </div>
+            <div id="log" class="tab-content">
+                <pre id="log-content">Waiting for log...</pre>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Load server files on init
+        fetch('/api/list_server_files')
+            .then(res => res.json())
+            .then(data => {
+                const coreSelect = document.getElementById('server_core');
+                const binSelect = document.getElementById('server_bin');
+                
+                coreSelect.innerHTML = '<option value="">-- Select Core --</option>';
+                data.cores.forEach(c => {
+                    coreSelect.innerHTML += `<option value="${c}">${c}</option>`;
+                });
+
+                binSelect.innerHTML = '<option value="">-- Select Binary --</option>';
+                data.bins.forEach(b => {
+                    binSelect.innerHTML += `<option value="${b}">${b}</option>`;
+                });
+            });
+
+        function toggleMode() {
+            const mode = document.querySelector('input[name="mode"]:checked').value;
+            if (mode === 'server') {
+                document.getElementById('server-inputs').classList.remove('hidden');
+                document.getElementById('upload-inputs').classList.add('hidden');
+            } else {
+                document.getElementById('server-inputs').classList.add('hidden');
+                document.getElementById('upload-inputs').classList.remove('hidden');
+            }
+        }
+
+        function openTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+            
+            document.getElementById(tabName).classList.add('active');
+            event.target.classList.add('active');
+        }
+
+        document.getElementById('analyzeForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const formData = new FormData(this);
+            const btn = document.getElementById('analyzeBtn');
+            const resultArea = document.getElementById('result-area');
+            const reportContent = document.getElementById('report-content');
+            
+            btn.disabled = true;
+            btn.innerText = "Analyzing...";
+            resultArea.classList.remove('hidden');
+            reportContent.innerText = "Running analysis... Please wait.";
+
+            fetch('/analyze', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                btn.disabled = false;
+                btn.innerText = "Analyze Core Dump";
+                
+                if (data.error) {
+                    reportContent.innerText = "Error: " + data.error;
+                } else {
+                    reportContent.innerText = data.report;
+                    document.getElementById('log-content').innerText = data.full_output;
+                }
+            })
+            .catch(err => {
+                btn.disabled = false;
+                btn.innerText = "Analyze Core Dump";
+                reportContent.innerText = "Request failed: " + err;
+            });
+        });
+    </script>
+</body>
+</html>
