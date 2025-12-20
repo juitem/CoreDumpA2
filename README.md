@@ -1,0 +1,2 @@
+# CoreDumpA2
+CoreDumpAnalyzer
