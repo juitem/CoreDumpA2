@@ -310,3 +310,8 @@ pre {
     width: 100%;
     display: flex;
 }
+
+/* FIX: Ensure hidden class overrides modal display */
+.modal.hidden {
+    display: none !important;
+}

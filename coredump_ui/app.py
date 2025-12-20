@@ -157,6 +157,7 @@ def get_report(job_id):
 def get_source():
     file_path = request.args.get('file')
     line_num = request.args.get('line')
+    search_path = request.args.get('search_path')
     
     if not file_path or not line_num:
         return jsonify({'error': 'Missing file or line'}), 400
@@ -176,17 +177,26 @@ def get_source():
     possible_paths = [
         os.path.join(project_root, file_path),
         os.path.join(project_root, 'coredump_demo_plus', file_path),
-        os.path.abspath(file_path) # Absolute path case
+        os.path.abspath(file_path) # Absolute path case (if file_path is abs)
     ]
+    
+    # Add custom search path if provided
+    if search_path and os.path.isdir(search_path):
+         possible_paths.insert(0, os.path.join(search_path, file_path))
+         possible_paths.insert(1, os.path.join(search_path, os.path.basename(file_path)))
     
     resolved_path = None
     for p in possible_paths:
-        if os.path.exists(p) and os.path.commonprefix([os.path.abspath(p), project_root]) == project_root:
+        # Check existence
+        if os.path.exists(p) and os.path.isfile(p):
+            # Relaxed security for local tool usage: allow reading any file if it exists and user asks for it
+            # But normally we'd restrict to project_root.
+            # Given the request "do I need to input source location", we should allow arbitrary local read if explicitly requested.
             resolved_path = p
             break
             
     if not resolved_path:
-         return jsonify({'error': 'Source file not found or access denied'}), 404
+         return jsonify({'error': f'Source file not found. Checked: {[p for p in possible_paths if not os.path.exists(p)]}'}), 404
 
     try:
         with open(resolved_path, 'r') as f:

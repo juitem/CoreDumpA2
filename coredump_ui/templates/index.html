@@ -11,7 +11,7 @@
 <body>
     <div class="container">
         <header>
-            <h1>Core Dump Analyzer</h1>
+            <h1>Core Dump Analyzer <small style="font-size:0.5em; color:#ff5252;">v1.2 (Debug)</small></h1>
             <p>Select a core dump and executable to analyze.</p>
         </header>
 
@@ -39,6 +39,10 @@
                     <select id="server_bin" name="server_bin">
                         <option value="">Loading...</option>
                     </select>
+
+                    <label>Source Root Path (Optional):</label>
+                    <input type="text" id="server_source_path" name="server_source_path"
+                        placeholder="/path/to/source/code (e.g. /usr/src/debug)">
                 </div>
 
                 <!-- Upload Mode Inputs -->
@@ -126,7 +130,10 @@
             document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
 
             document.getElementById(tabName).classList.add('active');
-            event.target.classList.add('active');
+
+            // Fix: Find button by onclick attribute to support programmatic calls
+            const btn = document.querySelector(`button[onclick="openTab('${tabName}')"]`);
+            if (btn) btn.classList.add('active');
         }
 
         document.getElementById('analyzeForm').addEventListener('submit', function (e) {
@@ -307,18 +314,40 @@
         }
 
         function fetchSource(file, line) {
-            fetch(`/api/source?file=${encodeURIComponent(file)}&line=${line}`)
+            // Get the user-provided source root path from the form
+            // This allows proactive definition of the source location
+            const userPath = document.getElementById('server_source_path').value.trim();
+            const searchPath = userPath || null;
+
+            _fetchSourceInternal(file, line, searchPath);
+        }
+
+        function _fetchSourceInternal(file, line, searchPath) {
+            // DEBUG: Alert to confirm click
+            // alert(`Debug: Fetching source for ${file}:${line}`);
+
+            let url = `/api/source?file=${encodeURIComponent(file)}&line=${line}&_t=${new Date().getTime()}`;
+            if (searchPath) {
+                url += `&search_path=${encodeURIComponent(searchPath)}`;
+            }
+
+            console.log("Fetching: " + url);
+
+            fetch(url)
                 .then(res => res.json())
                 .then(data => {
                     if (data.error) {
-                        alert("Could not load source: " + data.error);
+                        showErrorInModal(file, line, data.error);
                         return;
                     }
-                    showModal(data.file, data.snippet);
+                    showModal(data.file, data.snippet, line);
+                })
+                .catch(err => {
+                    showErrorInModal(file, line, String(err));
                 });
         }
 
-        function showModal(file, snippet) {
+        function showModal(file, snippet, targetLine) {
             const modal = document.getElementById('source-modal');
             const title = document.getElementById('modal-title');
             const viewer = document.getElementById('source-viewer');
@@ -333,7 +362,46 @@
                 viewer.appendChild(div);
             });
 
+            // Add "Find Elsewhere" button just in case
+            const controls = document.createElement('div');
+            controls.className = 'source-controls';
+            controls.innerHTML = `<button onclick="promptForSource('${file}', ${targetLine})" style="margin-top:10px; padding:5px; background:#444;">Look elsewhere?</button>`;
+            viewer.appendChild(controls);
+
             modal.classList.remove('hidden');
+        }
+
+        function showErrorInModal(file, line, errorMsg) {
+            const modal = document.getElementById('source-modal');
+            const title = document.getElementById('modal-title');
+            const viewer = document.getElementById('source-viewer');
+
+            title.innerText = `Source Not Found: ${file}`;
+
+            viewer.innerHTML = `
+                <div class="error-msg" style="color:#ff5252; padding:10px; margin-bottom:10px; border:1px solid #ff5252; border-radius:4px;">
+                    <strong>Error:</strong> ${errorMsg}
+                </div>
+                <div class="manual-input" style="padding:15px; background:#2d2d2d; border-radius:4px;">
+                    <p style="margin-top:0;">Is the source file located somewhere else?</p>
+                    <input type="text" id="manual-source-path" placeholder="/absolute/path/to/source/root" style="width:100%; padding:8px; margin-bottom:10px; background:#333; border:1px solid #555; color:#fff;">
+                    <button onclick="retryFetchSource('${file}', ${line})" style="background:#4CAF50; color:white; border:none; padding:8px 16px; border-radius:4px; cursor:pointer;">Try Path</button>
+                    <p style="font-size:0.8em; color:#aaa; margin-top:5px;">Enter the directory containing the file, or the full path.</p>
+                </div>
+            `;
+
+            modal.classList.remove('hidden');
+        }
+
+        function retryFetchSource(file, line) {
+            const path = document.getElementById('manual-source-path').value;
+            if (path) {
+                _fetchSourceInternal(file, line, path);
+            }
+        }
+
+        function promptForSource(file, line) {
+            showErrorInModal(file, line, "Manual override requested.");
         }
 
         function closeModal() {
