@@ -121,3 +121,40 @@ Transform `coredump_ui` from a simple file uploader into a rich, interactive ana
     - Make stack trace frames clickable.
     - Open modal with source snippet.
     - Add "Source Root Path" input for custom source locations.
+
+## Tizen Support Implementation
+
+### Goal Description
+Enable analysis of Tizen Crash Report packages (`.tar.gz`), which contain both an ELF core dump and text logs.
+
+### Analysis Strategy: Hybrid Approach
+The analyzer will support two modes determined by input file type:
+
+1.  **ELF Core Mode (`.dump`)**:
+    - Current behavior.
+    - Uses GDB exclusively.
+
+2.  **Tizen Bundle Mode (`.tar.gz`)**:
+    - **Step 1: Extraction**: Unpack archive to a temp directory.
+    - **Step 2: Component Detection**: Look for `core`, `coredump_info`, `logs/`.
+    - **Step 3: GDB Analysis (Best Effort)**:
+        - If `core` exists and is a valid ELF, attempt GDB analysis.
+        - **Critical**: Must handle invalid/dummy cores gracefully (log warning, skip GDB).
+    - **Step 4: Log Analysis**:
+        - Parse `coredump_info` for metadata (PID, Signal, Executable).
+        - Parse `logs/syslog` and `logs/dlog_main` for keywords ("Crash", "Exception").
+        - Parse `logs/syslog` and `logs/dlog_main` for keywords ("Crash", "Exception").
+        - **[NEW] Log-Guided Hints**:
+            - If "Out of memory" found -> Hint: `CHECK_HEAP`
+            - If "Deadlock detected" found -> Hint: `CHECK_LOCKS`
+    - **Step 5: GDB Analysis (Guided)**:
+        - Provide `hints` to the GDB analyzer context.
+        - Plugins can prioritize analysis based on hints.
+    - **Step 6: Merging**: Combine GDB findings (if any) with Log findings into a unified report.
+
+### Refactoring `analyze_core.py`
+- Abstract the `AnalysisContext` initialization.
+- Add `hints` dictionary to `AnalysisContext`.
+- Introduce `AnalyzerStrategy` interface.
+- `GDBAnalyzerStrategy`: Wraps current logic.
+- `TizenBundleStrategy`: Implements the hybrid extraction + log parsing + guided GDB logic.

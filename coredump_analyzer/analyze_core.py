@@ -8,35 +8,14 @@ import datetime
 from typing import List, Dict, Any, Optional
 
 
-from gdb_controller import GDBController
 from context import AnalysisContext
-from plugins.base import AnalyzerPlugin
-from plugins.basic import BasicInfoPlugin, StackAnalysisPlugin
-from plugins.memory import ScanMemoryPlugin, HeapIntegrityPlugin
-from plugins.integrity import BitFlipDetectorPlugin
-from plugins.variables import LocalVariablesPlugin
-from plugins.custom import CustomCommandPlugin
-from plugins.smart_crash import SmartCrashAnalysisPlugin
-from plugins.deadlock import DeadlockDetectorPlugin
+from strategies import GDBAnalyzerStrategy, TizenBundleStrategy
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-class PluginRegistry:
-    """Manages analysis plugins."""
-    def __init__(self):
-        self.plugins = []
 
-    def register(self, plugin_cls):
-        self.plugins.append(plugin_cls())
-
-    def get_triggered_plugins(self, context: AnalysisContext) -> List[AnalyzerPlugin]:
-        to_run = []
-        for plugin in self.plugins:
-            if plugin.name not in context.triggered_plugins and plugin.trigger(context):
-                to_run.append(plugin)
-        return to_run
 
 
 # --- Main Driver ---
@@ -78,45 +57,32 @@ def main():
 
     logger.info(f"Analysis session started. Logging to {log_file}")
 
-    controller = GDBController(mock=args.mock)
-    context = AnalysisContext(controller, core_path, exec_path)
-    registry = PluginRegistry()
+    logger.info(f"Analysis session started. Logging to {log_file}")
 
+    # Strategy Selection
+    if core_path.endswith(".tar.gz"):
+        logger.info("Detected Tizen Log Bundle (.tar.gz)")
+        strategy_cls = TizenBundleStrategy
+    else:
+        logger.info("Detected ELF Core Dump")
+        strategy_cls = GDBAnalyzerStrategy
+
+    strategy = strategy_cls(mock=args.mock) if issubclass(strategy_cls, GDBAnalyzerStrategy) else strategy_cls()
+    
+    # Run Analysis
+    context = None
     try:
-        controller.start()
-        
-        # Load Core
-        logger.info("Loading core dump...")
-        controller.send_command(f"-file-exec-and-symbols {exec_path}")
-        controller.send_command(f"-target-select core {core_path}")
-        
-        # Hydration Phase
-        logger.info("Hydrating context...")
-        context.hydrate()
-        
-        # Plugin Registration
-        registry.register(BasicInfoPlugin)
-        registry.register(StackAnalysisPlugin)
-        registry.register(ScanMemoryPlugin)
-        registry.register(HeapIntegrityPlugin)
-        registry.register(BitFlipDetectorPlugin)
-        registry.register(LocalVariablesPlugin)
-        registry.register(SmartCrashAnalysisPlugin)
-        registry.register(DeadlockDetectorPlugin)
-        registry.register(CustomCommandPlugin)
-        
-        # Conditional Analysis Phase
-        # Loop until no new plugins are triggered
-        while True:
-            triggered = registry.get_triggered_plugins(context)
-            if not triggered:
-                break
-            
-            for plugin in triggered:
-                logger.info(f"Running triggered plugin: {plugin.name}")
-                context.triggered_plugins.add(plugin.name)
-                plugin.run(context)
+        context = strategy.analyze(core_path, exec_path)
+    except Exception as e:
+        logger.error(f"Strategy execution failed: {e}")
+        import traceback
+        traceback.print_exc()
 
+        if context is None:
+            # Should not happen if strategy works, but fallback
+            context = AnalysisContext(None, core_path, exec_path)
+            context.add_finding("Analysis produced no context.", {"severity": "ERROR"})
+        
         # Reporting
         report_lines = []
         report_lines.append("\n" + "="*40)
@@ -179,7 +145,7 @@ def main():
         import traceback
         traceback.print_exc()
     finally:
-        controller.stop()
+        # Cleanup if needed (GDBController is stopped inside Strategy)
         logger.info("Analysis complete.")
 
 if __name__ == "__main__":

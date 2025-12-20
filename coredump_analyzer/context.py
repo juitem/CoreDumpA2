@@ -1,13 +1,13 @@
 import re
 import logging
-from typing import List, Dict, Any, Set
+from typing import List, Dict, Any, Set, Optional
 from gdb_controller import GDBController
 
 logger = logging.getLogger(__name__)
 
 class AnalysisContext:
     """Shared state for the analysis session."""
-    def __init__(self, controller: GDBController, core_path: str, exec_path: str):
+    def __init__(self, controller: Optional[GDBController], core_path: str, exec_path: str):
         self.controller = controller
         self.core_path = core_path
         self.exec_path = exec_path
@@ -18,6 +18,7 @@ class AnalysisContext:
         self.findings = []
         self.triggered_plugins = set()
         self.stop_reason = {}
+        self.hints = {} # [NEW] Log-Guided Analysis Hints
 
     def add_finding(self, finding: str, data: Dict[str, Any] = None):
         if data is None:
