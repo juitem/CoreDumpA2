@@ -1,0 +1,80 @@
+# CLI Demo Script Implementation Plan
+
+## Goal Description
+Create a shell script `run_demo_cli.sh` that automates the core dump analysis workflow without a GUI.
+It should:
+1.  Build the demo binaries.
+2.  Run a selected demo binary to generate a core dump.
+3.  Have a strategy to bypass system core dump restrictions (WSL/ptrace) by using GDB directly if possible.
+4.  Run the `analyze_core.py` script on the generated core.
+5.  Display the report.
+
+## User Review Required
+> [!NOTE]
+> I will attempt to use `gdb -batch -ex run -ex "generate-core-file"` to generate core dumps. This bypasses the kernel's `core_pattern` which is often intercepted in WSL/container environments.
+
+## Proposed Changes
+
+### Root Directory
+
+#### [NEW] [run_demo_cli.sh](file:///home/juitem/CoreDumpA2/run_demo_cli.sh)
+- **Permissions**: Executable (`chmod +x`).
+- **Logic**:
+    - **Step 1**: Run `make` in `coredump_demo_plus/`.
+    - **Step 2**: Select a demo (e.g., `demo_doublefree`).
+    - **Step 3**: Execute demo under GDB to capture core:
+        ```bash
+        gdb -batch -ex "run" -ex "generate-core-file core.dump" ./build/bin/demo_doublefree
+        ```
+    - **Step 4**: Check if `core.dump` exists.
+    - `integrity.py`: `BitFlipDetectorPlugin`
+    - `smart_crash.py`: `SmartCrashAnalysisPlugin` (New)
+- **Analysis Logic**:
+    1.  **Phase 1: Hydration**: Load core, load symbols, gather registers, threads, and stack.
+    2.  **Phase 2: Basic Analysis**: Run default plugins to detect general state (e.g., "Segfault in `malloc`?").
+    3.  **Phase 3: Conditional Analysis**:
+        -   If specific patterns (e.g., specific function names in stack, bad pointers) are found, trigger specialized plugins.
+        -   Example: If `HEAP_BLOCK` detected in memory -> Trigger `HeapIntegrityPlugin`.
+        -   Example: If suspecting bit-flip -> Trigger `BitFlipDetectorPlugin`.
+        -   **[NEW] Smart Analysis**:
+            - Check `RIP` for instruction causing crash.
+            - Check faulting address in `CR2` (or via signal info).
+            - Heuristics:
+                - `addr < 0x1000`: Null Pointer Dereference.
+                - `addr` near Stack Pointer: Stack Overflow.
+                - `instruction == call` && `SP` invalid: Stack Corruption.
+    - **Step 5**: Run analyzer:
+        ```bash
+        python3 coredump_analyzer/analyze_core.py --core core.dump --exec build/bin/demo_doublefree
+        ```
+
+### Refactoring: Multi-Architecture Support
+- **Goal**: Support x86_64, ARMv7l (Tizen 32-bit), AArch64 (Tizen 64-bit).
+- **Design Pattern**: Strategy Pattern (`plugins/arch.py`).
+- **Interfaces**:
+    - `get_register_names()`: Returns `['rax', 'rbx']` or `['r0', 'pc']`.
+    - `parse_instruction(inst_str)`: Handles `mov [rax]` vs `str r1, [r0]`.
+    - `is_null_pointer(inst, regs)`: Arch-specific heuristic.
+- **Implementation**:
+    - `plugins/arch.py`: Defines `ArchStrategy`, `X86_64Strategy`, `ARMv7Strategy`, `AArch64Strategy`.
+    - `plugins/smart_crash.py`: Selects strategy based on `show architecture` output.
+
+### Deadlock Detection Plugin
+- **Goal**: Detect deadlocks in multi-threaded applications.
+- **Mechanism**:
+    1.  Iterate over all threads.
+    2.  Check if a thread is blocked in `pthread_mutex_lock` (or similar).
+    3.  Extract the mutex address from the function arguments (usually `$rdi` or `$r0`).
+    4.  Inspect the `pthread_mutex_t` structure at that address to find the **owner** thread ID.
+    5.  Build a "Wait-For" graph (Thread A waits for Mutex M held by Thread B).
+    6.  Detect cycles in the graph (A -> B -> A).
+- **Implementation**:
+    - `plugins/deadlock.py`: `DeadlockDetectorPlugin`.
+    - Requires parsing `pthread_mutex_t` (opaque struct, might need `gdb` offset heuristics or symbols).
+
+## Verification Plan
+
+### Automated Tests
+- Run `./run_demo_cli.sh` and verify:
+    - Core file is created.
+    - Analysis report is printed to stdout.
