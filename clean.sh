@@ -17,4 +17,14 @@ if [ -f "$CORE_FILE" ]; then
     echo "[+] Removed legacy core dump: $CORE_FILE"
 fi
 
+if [ -d "logs" ]; then
+    rm -rf logs/*
+    echo "[+] Removed logs in logs/"
+fi
+
+if [ -f "ui.log" ]; then
+    rm -f ui.log
+    echo "[+] Removed legacy ui.log"
+fi
+
 echo "[+] Cleanup complete."
