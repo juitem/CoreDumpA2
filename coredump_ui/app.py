@@ -153,5 +153,60 @@ def get_report(job_id):
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/source')
+def get_source():
+    file_path = request.args.get('file')
+    line_num = request.args.get('line')
+    
+    if not file_path or not line_num:
+        return jsonify({'error': 'Missing file or line'}), 400
+        
+    try:
+        line_num = int(line_num)
+    except:
+        return jsonify({'error': 'Invalid line number'}), 400
+
+    # Security: Prevent traversing outside project
+    # We assume source files are in coredump_demo_plus or user workspace
+    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+    
+    # Try to resolve relative path
+    # Files in JSON report: "src/demo_deadlock.c" -> project_root/coredump_demo_plus/src/demo_deadlock.c
+    # But it might differ. We check a few locations.
+    possible_paths = [
+        os.path.join(project_root, file_path),
+        os.path.join(project_root, 'coredump_demo_plus', file_path),
+        os.path.abspath(file_path) # Absolute path case
+    ]
+    
+    resolved_path = None
+    for p in possible_paths:
+        if os.path.exists(p) and os.path.commonprefix([os.path.abspath(p), project_root]) == project_root:
+            resolved_path = p
+            break
+            
+    if not resolved_path:
+         return jsonify({'error': 'Source file not found or access denied'}), 404
+
+    try:
+        with open(resolved_path, 'r') as f:
+            lines = f.readlines()
+            
+        start = max(0, line_num - 5)
+        end = min(len(lines), line_num + 5)
+        
+        snippet = []
+        for i in range(start, end):
+            snippet.append({
+                'line': i + 1,
+                'content': lines[i].rstrip(),
+                'highlight': (i + 1 == line_num)
+            })
+            
+        return jsonify({'file': file_path, 'snippet': snippet})
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)

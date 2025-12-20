@@ -62,15 +62,35 @@
 
             <div id="report" class="tab-content active">
                 <div id="findings-container" class="findings-grid"></div>
+
+                <h3>Stack Trace</h3>
+                <div id="stack-container" class="stack-list"></div>
+
                 <h3>Full Report</h3>
                 <pre id="report-content">Running analysis...</pre>
             </div>
-            <div id="log" class="tab-content">
-                <pre id="log-content">Waiting for log...</pre>
+
+            <!-- Source Code Modal -->
+            <div id="source-modal" class="modal hidden">
+                <div class="modal-content">
+                    <span class="close-btn" onclick="closeModal()">&times;</span>
+                    <h3 id="modal-title">Source Code</h3>
+                    <div id="source-viewer"></div>
+                </div>
             </div>
         </div>
+        <div id="log" class="tab-content">
+            <pre id="log-content">Waiting for log...</pre>
+        </div>
+    </div>
     </div>
 
+    <!-- MermaidJS Integration -->
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        mermaid.initialize({ startOnLoad: false, theme: 'dark' });
+        window.mermaid = mermaid; // Expose to window
+    </script>
     <script>
         // Load server files on init
         fetch('/api/list_server_files')
@@ -169,6 +189,7 @@
                                     reportContent.innerText = reportData.report;
                                     if (reportData.json_report) {
                                         renderFindings(reportData.json_report);
+                                        renderStackTrace(reportData.json_report.stack_frames);
                                     }
                                     openTab('report'); // Switch back to report tab on success
                                 }
@@ -256,6 +277,67 @@
                     }
                 }
             });
+        }
+
+        function renderStackTrace(frames) {
+            const container = document.getElementById('stack-container');
+            container.innerHTML = '';
+
+            if (!frames || frames.length === 0) {
+                container.innerHTML = '<p>No stack frames available.</p>';
+                return;
+            }
+
+            frames.forEach((frame, index) => {
+                const item = document.createElement('div');
+                item.className = 'stack-frame';
+                item.innerHTML = `
+                    <span class="frame-idx">#${index}</span> 
+                    <span class="frame-func">${frame.func}</span> 
+                    <span class="frame-loc">${frame.file}:${frame.line}</span>
+                `;
+
+                // Click to view source
+                item.onclick = () => {
+                    fetchSource(frame.file, frame.line);
+                };
+
+                container.appendChild(item);
+            });
+        }
+
+        function fetchSource(file, line) {
+            fetch(`/api/source?file=${encodeURIComponent(file)}&line=${line}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.error) {
+                        alert("Could not load source: " + data.error);
+                        return;
+                    }
+                    showModal(data.file, data.snippet);
+                });
+        }
+
+        function showModal(file, snippet) {
+            const modal = document.getElementById('source-modal');
+            const title = document.getElementById('modal-title');
+            const viewer = document.getElementById('source-viewer');
+
+            title.innerText = `Source: ${file}`;
+            viewer.innerHTML = '';
+
+            snippet.forEach(row => {
+                const div = document.createElement('div');
+                div.className = 'source-line' + (row.highlight ? ' highlight' : '');
+                div.innerHTML = `<span class="line-num">${row.line}</span><span class="line-content">${row.content}</span>`;
+                viewer.appendChild(div);
+            });
+
+            modal.classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('source-modal').classList.add('hidden');
         }
     </script>
 </body>
