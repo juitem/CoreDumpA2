@@ -1,0 +1,10 @@
+
+__pycache__
+*.o
+coredump_analyzer/reports/
+coredump_demo_plus/build/
+coredump_demo/crash_demo
+coredump_demo/core_target
+coredump_demo/demo_mmap.bin
+coredump_demo/normal_output.txt
+core
