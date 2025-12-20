@@ -3,7 +3,7 @@ CC=gcc
 CFLAGS=-g -O0 -fno-omit-frame-pointer -Wall -no-pie
 SRC_DIR=src
 BUILD_DIR=build/bin
-TARGETS=$(BUILD_DIR)/demo_stackoverflow $(BUILD_DIR)/demo_doublefree $(BUILD_DIR)/demo_useafterfree $(BUILD_DIR)/demo_bufferoverflow $(BUILD_DIR)/demo_divzero $(BUILD_DIR)/demo_abort
+TARGETS=$(BUILD_DIR)/demo_stackoverflow $(BUILD_DIR)/demo_doublefree $(BUILD_DIR)/demo_useafterfree $(BUILD_DIR)/demo_bufferoverflow $(BUILD_DIR)/demo_divzero $(BUILD_DIR)/demo_abort $(BUILD_DIR)/demo_smart_test $(BUILD_DIR)/demo_deadlock
 
 all: $(BUILD_DIR) $(TARGETS)
 
@@ -27,6 +27,12 @@ $(BUILD_DIR)/demo_divzero: $(SRC_DIR)/demo_divzero.c
 
 $(BUILD_DIR)/demo_abort: $(SRC_DIR)/demo_abort.c
 	$(CC) $(CFLAGS) -o $@ $<
+
+$(BUILD_DIR)/demo_smart_test: $(SRC_DIR)/demo_smart_test.c
+	$(CC) $(CFLAGS) -o $@ $<
+
+$(BUILD_DIR)/demo_deadlock: $(SRC_DIR)/demo_deadlock.c
+	$(CC) $(CFLAGS) -pthread -o $@ $<
 
 clean:
 	rm -rf build core *.o

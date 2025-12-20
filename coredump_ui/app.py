@@ -2,7 +2,11 @@
 import os
 import subprocess
 import glob
-from flask import Flask, render_template, request, jsonify
+import uuid
+import threading
+import queue
+import json
+from flask import Flask, render_template, request, jsonify, Response, stream_with_context
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
@@ -10,7 +14,15 @@ app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__fil
 app.config['SERVER_DEMO_PATH'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../coredump_demo_plus/build'))
 app.config['ANALYZER_SCRIPT'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../coredump_analyzer/analyze_core.py'))
 
+app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
+app.config['SERVER_DEMO_PATH'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../coredump_demo_plus/build'))
+app.config['ANALYZER_SCRIPT'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../coredump_analyzer/analyze_core.py'))
+
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+
+# Global job store (in-memory for demo purposes)
+# Structure: job_id -> {'status': 'running'|'done'|'error', 'core_path': ..., 'exec_path': ..., 'report_path': ...}
+jobs = {}
 
 @app.route('/')
 def index():
@@ -69,32 +81,75 @@ def analyze():
     else:
         return jsonify({'error': 'Invalid mode'}), 400
 
-    # Run Analysis
-    try:
-        # We run the analyzer script. 
-        # Note: The analyzer creates reports in its own directory structure.
-        # We need to capture the stdout (report summary) or find the generated report file.
-        # The analyzer prints report to stdout as well.
-        
-        cmd = ["python3", app.config['ANALYZER_SCRIPT'], "--core", core_path, "--exec", exec_path]
-        
-        # Run process
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        
-        output_log = result.stdout + "\n" + result.stderr
-        
-        # Parse output to find report paths?
-        # The analyzer output contains "Report saved to: ..."
-        # For simplicity in this demo, we just return the stdout as the 'report'
-        # and maybe we can find the log path if we parse stdout.
-        
-        return jsonify({
-            'success': True,
-            'report': result.stdout,
-            'log': result.stderr, # Stderr might contain logs depending on config
-            'full_output': output_log
-        })
+    # Create Job ID
+    job_id = str(uuid.uuid4())
+    jobs[job_id] = {
+        'status': 'running',
+        'core_path': core_path,
+        'exec_path': exec_path,
+        'report_path': None
+    }
+    
+    return jsonify({'success': True, 'job_id': job_id})
 
+@app.route('/api/stream/<job_id>')
+def stream_log(job_id):
+    def generate():
+        job = jobs.get(job_id)
+        if not job:
+            yield "event: error\ndata: Job not found\n\n"
+            return
+
+        cmd = ["python3", "-u", app.config['ANALYZER_SCRIPT'], "--core", job['core_path'], "--exec", job['exec_path']]
+        
+        # Merge stdout/stderr to capture everything
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        
+        for line in proc.stdout:
+            # Check for report path line
+            try:
+                line_content = line.strip()
+                if "Report saved to:" in line_content:
+                    path = line_content.split("Report saved to:")[1].strip()
+                    job['report_path'] = path
+                if "JSON Report saved to:" in line_content:
+                    json_path = line_content.split("JSON Report saved to:")[1].strip()
+                    job['json_report_path'] = json_path
+            except:
+                pass
+            
+            yield f"data: {line}\n\n"
+        
+        proc.wait()
+        job['status'] = 'done'
+        yield "event: done\ndata: Analysis Complete\n\n"
+
+    return Response(stream_with_context(generate()), mimetype='text/event-stream')
+
+@app.route('/api/report/<job_id>')
+def get_report(job_id):
+    job = jobs.get(job_id)
+    if not job:
+        return jsonify({'error': 'Job not found'}), 404
+        
+    if not job.get('report_path') or not os.path.exists(job['report_path']):
+        # Fallback: maybe analysis failed or didn't generate report
+        return jsonify({'error': 'Report not found (Analysis might have failed)'}), 404
+        
+    try:
+        response_data = {}
+        
+        # Read Text Report
+        if job.get('report_path') and os.path.exists(job['report_path']):
+            with open(job['report_path'], 'r') as f:
+                response_data['report'] = f.read()
+        
+        # Read JSON Report
+        if job.get('json_report_path') and os.path.exists(job['json_report_path']):
+            with open(job['json_report_path'], 'r') as f:
+                response_data['json_report'] = json.load(f)
+                
+        return jsonify(response_data)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

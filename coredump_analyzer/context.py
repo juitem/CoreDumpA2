@@ -19,8 +19,11 @@ class AnalysisContext:
         self.triggered_plugins = set()
         self.stop_reason = {}
 
-    def add_finding(self, finding: str):
-        self.findings.append(finding)
+    def add_finding(self, finding: str, data: Dict[str, Any] = None):
+        if data is None:
+            data = {}
+        data['message'] = finding
+        self.findings.append(data)
         logger.info(f"Finding: {finding}")
 
     def hydrate(self):

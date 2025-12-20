@@ -41,6 +41,6 @@
     - [x] Update Makefile to build to `build/bin` <!-- id: 37 -->
     - [x] Update `generate_scenarios.sh` to use `build/` <!-- id: 38 -->
     - [x] Update `.gitignore` <!-- id: 39 -->
-- [ ] Archive Documentation <!-- id: 40 -->
-    - [ ] Create `doc/` directory <!-- id: 41 -->
-    - [ ] Copy artifacts to `doc/` <!-- id: 42 -->
+- [x] Archive Documentation <!-- id: 40 -->
+    - [x] Create `doc/` directory <!-- id: 41 -->
+    - [x] Copy artifacts to `doc/` <!-- id: 42 -->

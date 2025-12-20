@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Core Dump Analyzer</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
+
 <body>
     <div class="container">
         <header>
@@ -17,11 +19,11 @@
             <form id="analyzeForm">
                 <div class="mode-selection">
                     <label class="radio-label">
-                        <input type="radio" name="mode" value="server" checked onchange="toggleMode()"> 
+                        <input type="radio" name="mode" value="server" checked onchange="toggleMode()">
                         Server Path
                     </label>
                     <label class="radio-label">
-                        <input type="radio" name="mode" value="upload" onchange="toggleMode()"> 
+                        <input type="radio" name="mode" value="upload" onchange="toggleMode()">
                         File Upload
                     </label>
                 </div>
@@ -59,6 +61,8 @@
             </div>
 
             <div id="report" class="tab-content active">
+                <div id="findings-container" class="findings-grid"></div>
+                <h3>Full Report</h3>
                 <pre id="report-content">Running analysis...</pre>
             </div>
             <div id="log" class="tab-content">
@@ -74,7 +78,7 @@
             .then(data => {
                 const coreSelect = document.getElementById('server_core');
                 const binSelect = document.getElementById('server_bin');
-                
+
                 coreSelect.innerHTML = '<option value="">-- Select Core --</option>';
                 data.cores.forEach(c => {
                     coreSelect.innerHTML += `<option value="${c}">${c}</option>`;
@@ -100,45 +104,160 @@
         function openTab(tabName) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-            
+
             document.getElementById(tabName).classList.add('active');
             event.target.classList.add('active');
         }
 
-        document.getElementById('analyzeForm').addEventListener('submit', function(e) {
+        document.getElementById('analyzeForm').addEventListener('submit', function (e) {
             e.preventDefault();
             const formData = new FormData(this);
             const btn = document.getElementById('analyzeBtn');
             const resultArea = document.getElementById('result-area');
             const reportContent = document.getElementById('report-content');
-            
+            const logContent = document.getElementById('log-content');
+
             btn.disabled = true;
-            btn.innerText = "Analyzing...";
+            btn.innerText = "Starting Analysis...";
             resultArea.classList.remove('hidden');
-            reportContent.innerText = "Running analysis... Please wait.";
+            reportContent.innerText = "Running analysis... See Log tab.";
+            logContent.innerText = ""; // Clear previous log
+
+            // Switch to Log tab automatically
+            openTab('log');
 
             fetch('/analyze', {
                 method: 'POST',
                 body: formData
             })
-            .then(response => response.json())
-            .then(data => {
-                btn.disabled = false;
-                btn.innerText = "Analyze Core Dump";
-                
-                if (data.error) {
-                    reportContent.innerText = "Error: " + data.error;
-                } else {
-                    reportContent.innerText = data.report;
-                    document.getElementById('log-content').innerText = data.full_output;
-                }
-            })
-            .catch(err => {
-                btn.disabled = false;
-                btn.innerText = "Analyze Core Dump";
-                reportContent.innerText = "Request failed: " + err;
-            });
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        reportContent.innerText = "Error: " + data.error;
+                        btn.disabled = false;
+                        btn.innerText = "Analyze Core Dump";
+                        return;
+                    }
+
+                    // Start Streaming
+                    btn.innerText = "Analyzing...";
+                    const job_id = data.job_id;
+                    const source = new EventSource('/api/stream/' + job_id);
+
+                    source.onmessage = function (event) {
+                        logContent.innerText += event.data + "\n";
+                        // Auto scroll to bottom
+                        const logContainer = document.getElementById('log');
+                        logContainer.scrollTop = logContainer.scrollHeight;
+                    };
+
+                    source.addEventListener('done', function (e) {
+                        source.close();
+                        btn.innerText = "Fetching Report...";
+
+                        // Fetch Final Report
+                        fetch('/api/report/' + job_id)
+                            .then(res => res.json())
+                            .then(reportData => {
+                                btn.disabled = false;
+                                btn.innerText = "Analyze Core Dump";
+
+
+                                if (reportData.error) {
+                                    reportContent.innerText = "Error fetching report: " + reportData.error;
+                                } else {
+                                    reportContent.innerText = reportData.report;
+                                    if (reportData.json_report) {
+                                        renderFindings(reportData.json_report);
+                                    }
+                                    openTab('report'); // Switch back to report tab on success
+                                }
+                            })
+                            .catch(err => {
+                                reportContent.innerText = "Failed to load report: " + err;
+                                btn.disabled = false;
+                                btn.innerText = "Analyze Core Dump";
+                            });
+                    });
+
+                    source.addEventListener('error', function (e) {
+                        // source.close(); // Don't close immediately on minor errors, but usually stream break means end
+                        // But if backend sends explicit error event we catch it above? 
+                        // Standard EventSource error handling:
+                        if (e.readyState == EventSource.CLOSED) {
+                            // Connection was closed.
+                        } else {
+                            logContent.innerText += "\n[Stream Error] Connection lost.\n";
+                        }
+                    });
+                })
+                .catch(err => {
+                    btn.disabled = false;
+                    btn.innerText = "Analyze Core Dump";
+                    reportContent.innerText = "Request failed: " + err;
+                });
         });
+
+        function renderFindings(data) {
+            const container = document.getElementById('findings-container');
+            container.innerHTML = ''; // Clear
+
+            if (!data.findings || data.findings.length === 0) {
+                return;
+            }
+
+            data.findings.forEach(finding => {
+                const card = document.createElement('div');
+                card.className = 'finding-card';
+
+                // Determine severity/type for styling (simple heuristic)
+                let severity = 'info';
+                const msg = (finding.message || JSON.stringify(finding)).toLowerCase();
+                if (msg.includes('deadlock')) severity = 'critical';
+                else if (msg.includes('heap_block')) severity = 'warning';
+                else if (msg.includes('smart analysis')) severity = 'success';
+
+                card.classList.add('finding-' + severity);
+
+                const title = document.createElement('h4');
+                title.innerText = "Finding";
+
+                const body = document.createElement('p');
+                body.innerText = finding.message || JSON.stringify(finding);
+
+                card.appendChild(title);
+                card.appendChild(body);
+                container.appendChild(card);
+
+                // Deadlock Visualization Trigger
+                if (severity === 'critical' && msg.includes('cycle found')) {
+                    const cycleMatch = msg.match(/cycle found in threads: ([\d \->]+)/i);
+                    if (cycleMatch) {
+                        const cycleStr = cycleMatch[1];
+                        const threads = cycleStr.split('->').map(s => s.trim());
+
+                        let graphDef = "graph LR\n";
+                        for (let i = 0; i < threads.length - 1; i++) {
+                            graphDef += `    T${threads[i]} --> T${threads[i + 1]}\n`;
+                        }
+
+                        // Create container for graph
+                        const graphDiv = document.createElement('div');
+                        graphDiv.id = 'mermaid-graph-' + Math.random().toString(36).substr(2, 9);
+                        graphDiv.className = 'mermaid-chart';
+                        card.appendChild(graphDiv);
+
+                        // Render asynchronously
+                        if (window.mermaid) {
+                            window.mermaid.render('svg-' + graphDiv.id, graphDef).then(({ svg }) => {
+                                graphDiv.innerHTML = svg;
+                            });
+                        }
+                    }
+                }
+            });
+        }
     </script>
 </body>
+
 </html>

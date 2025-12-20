@@ -3,7 +3,10 @@ import sys
 import logging
 import os
 import datetime
+import json
+import datetime
 from typing import List, Dict, Any, Optional
+
 
 from gdb_controller import GDBController
 from context import AnalysisContext
@@ -13,6 +16,8 @@ from plugins.memory import ScanMemoryPlugin, HeapIntegrityPlugin
 from plugins.integrity import BitFlipDetectorPlugin
 from plugins.variables import LocalVariablesPlugin
 from plugins.custom import CustomCommandPlugin
+from plugins.smart_crash import SmartCrashAnalysisPlugin
+from plugins.deadlock import DeadlockDetectorPlugin
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -96,6 +101,8 @@ def main():
         registry.register(HeapIntegrityPlugin)
         registry.register(BitFlipDetectorPlugin)
         registry.register(LocalVariablesPlugin)
+        registry.register(SmartCrashAnalysisPlugin)
+        registry.register(DeadlockDetectorPlugin)
         registry.register(CustomCommandPlugin)
         
         # Conditional Analysis Phase
@@ -135,14 +142,16 @@ def main():
 
         # 3. Findings Section
         report_lines.append("\n[ANALYSIS FINDINGS]")
-        for i, finding in enumerate(context.findings, 1):
-            report_lines.append(f"{i}. {finding}")
+        for i, finding_data in enumerate(context.findings, 1):
+             # Finding data is now a dict, getting message
+             msg = finding_data.get('message', str(finding_data))
+             report_lines.append(f"{i}. {msg}")
         report_lines.append("="*40 + "\n")
         
         report_content = "\n".join(report_lines)
         print(report_content)
         
-        # Save to file
+        # Save to TXT file
         report_filename = "analysis_report.txt"
         report_path = os.path.join(reports_dir, report_filename)
         
@@ -150,6 +159,20 @@ def main():
             f.write(report_content)
             
         logger.info(f"Report saved to: {report_path}")
+
+        # Save to JSON file (for UI)
+        json_report = {
+            "core_path": core_path,
+            "exec_path": exec_path,
+            "stack_frames": context.stack_frames,
+            "findings": context.findings,
+            "timestamp": timestamp
+        }
+        json_report_path = os.path.join(reports_dir, "analysis_report.json")
+        with open(json_report_path, "w") as f:
+            json.dump(json_report, f, indent=2)
+        
+        logger.info(f"JSON Report saved to: {json_report_path}")
 
     except Exception as e:
         logger.error(f"An error occurred: {e}")
