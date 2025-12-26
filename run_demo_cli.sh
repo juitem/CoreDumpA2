@@ -54,27 +54,87 @@ rm -f $CORE_FILE
 # For demos that don't crash immediately (like deadlock), we might need a different approach (timeout + gcore).
 # But for now, let's assume they crash or we force a crash.
 
-echo "[*] Running $DEMO_NAME under GDB..."
-gdb -batch \
-    -ex "file $TARGET_BIN" \
-    -ex "run" \
-    -ex "generate-core-file $CORE_FILE" \
-    -ex "quit" \
-    > /dev/null 2>&1
+# Detect OS
+OS_NAME=$(uname -s)
 
-# 4. Check core existence
-if [ -f "$CORE_FILE" ]; then
-    echo "[+] Core dump captured: $CORE_FILE"
+# Add Homebrew to PATH just in case
+export PATH="/opt/homebrew/bin:$PATH"
+
+# Detect GDB
+GDB_CMD="gdb"
+if command -v gdb-multiarch &> /dev/null; then
+    GDB_CMD="gdb-multiarch"
+elif command -v gdb &> /dev/null; then
+    GDB_CMD="gdb"
 else
-    echo "[!] Failed to generate core dump. GDB log:"
-    # Re-run with output if failed (for debugging, but we'll just show error)
-    echo "    (Try running manually: gdb ...)"
+    # Only fail if not on macOS (on macOS we strictly need GDB for analysis, but maybe we can warn later)
+    echo "[!] GDB not found in PATH."
+    # Try one last guess
+    if [ -f "/opt/homebrew/bin/gdb" ]; then
+        GDB_CMD="/opt/homebrew/bin/gdb"
+        echo "[*] Found GDB at $GDB_CMD"
+    else
+         echo "Please install it: brew install gdb"
+         exit 1
+    fi
+fi
+
+# Strategy for obtaining Core Dump
+if [ "$OS_NAME" == "Darwin" ]; then
+    echo "[*] macOS detected. Using LLDB to generate core dump..."
+    
+    # Check for LLDB
+    if ! command -v lldb &> /dev/null; then
+        echo "[!] LLDB not found. Cannot generate core dump."
+        exit 1
+    fi
+    
+    # Run LLDB: Load binary -> Run -> (On Crash, use -k) -> Save Core -> Quit
+    # -o: Run immediately
+    # -k: Run on crash
+    
+    lldb --batch \
+        -o "target create $TARGET_BIN" \
+        -o "run" \
+        -k "process save-core \"$CORE_FILE\"" \
+        -k "quit" \
+        > /dev/null 2>&1
+        
+    echo "[*] LLDB execution finished."
+
+else
+    # LINUX / WSL Strategy (GDB Generation)
+    echo "[*] Linux/WSL detected. Running $DEMO_NAME under GDB ($GDB_CMD)..."
+    $GDB_CMD -batch \
+        -ex "file $TARGET_BIN" \
+        -ex "run" \
+        -ex "generate-core-file $CORE_FILE" \
+        -ex "quit" \
+        > /dev/null 2>&1
+fi
+
+# 4. Check core existence (Generic)
+if [ -f "$CORE_FILE" ]; then
+    echo "[+] Target core Dump: $CORE_FILE"
+else
+    echo "[!] Failed to locate core dump at $CORE_FILE."
+    if [ "$OS_NAME" != "Darwin" ]; then
+        echo "    (Linux/WSL: GDB failed to generate it.)"
+    else
+        echo "    (macOS: Check /cores directory permissions.)"
+    fi
     exit 1
 fi
 
 # 5. Run Analyzer
 echo "[*] Starting Analyzer..."
 echo "------------------------------------------"
-./venv/bin/python3 coredump_analyzer/analyze_core.py --core "$CORE_FILE" --exec "$TARGET_BIN"
+# Use python3 directly if venv not found
+PYTHON_CMD="python3"
+if [ -f "./venv/bin/python3" ]; then
+    PYTHON_CMD="./venv/bin/python3"
+fi
+
+$PYTHON_CMD coredump_analyzer/analyze_core.py --core "$CORE_FILE" --exec "$TARGET_BIN" --gdb-path "$GDB_CMD"
 echo "------------------------------------------"
 echo "[+] Demo Complete."

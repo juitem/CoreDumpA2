@@ -196,7 +196,7 @@ int main(void) {
 
     make_stack_corruption_pattern();
 
-    usleep(200 * 1000);
+    usleep(5000 * 1000);
     crash_by_guard_page(guard_base);
     return 0;
 }

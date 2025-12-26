@@ -1,5 +1,9 @@
 #!/bin/bash
 
+
+# Ensure Homebrew bin is in PATH for GDB detection
+export PATH="/opt/homebrew/bin:$PATH"
+
 echo "[*] Stopping existing Core Dump UI processes..."
 
 # Find and kill app.py processes
@@ -24,4 +28,4 @@ NEW_PID=$!
 
 echo "[+] Server started with PID $NEW_PID"
 echo "    Logs are being written to '$LOG_FILE'"
-echo "    Access at: http://127.0.0.1:5000"
+echo "    Access at: http://127.0.0.1:8000"

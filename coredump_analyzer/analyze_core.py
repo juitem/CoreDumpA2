@@ -45,6 +45,9 @@ def main():
     parser = argparse.ArgumentParser(description="Core Dump Analyzer")
     parser.add_argument("--core", required=True, help="Path to core dump file")
     parser.add_argument("--exec", required=True, help="Path to executable binary")
+    parser.add_argument("--gdb-path", default="gdb", help="Path to GDB executable (default: gdb)")
+    parser.add_argument("--sysroot", help="Path to system root for shared libraries")
+    parser.add_argument("--solib-search-path", help="Path to shared library search path")
     parser.add_argument("--mock", action="store_true", help="Run in mock mode (no GDB required)")
     args = parser.parse_args()
 
@@ -78,7 +81,12 @@ def main():
 
     logger.info(f"Analysis session started. Logging to {log_file}")
 
-    controller = GDBController(mock=args.mock)
+    controller = GDBController(
+        gdb_path=args.gdb_path, 
+        sysroot=args.sysroot, 
+        solib_search_path=args.solib_search_path, 
+        mock=args.mock
+    )
     context = AnalysisContext(controller, core_path, exec_path)
     registry = PluginRegistry()
 
