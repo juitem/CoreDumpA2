@@ -10,3 +10,5 @@ coredump_demo/normal_output.txt
 core
 venv
 *.log
+*.tar.gz
+logs/*

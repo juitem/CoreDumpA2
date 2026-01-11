@@ -32,12 +32,18 @@ def index():
 def list_files():
     """Lists cores and binaries from the server demo path."""
     cores_dir = os.path.join(app.config['SERVER_DEMO_PATH'], 'cores')
+    tizen_dir = os.path.join(app.config['SERVER_DEMO_PATH'], 'tizen_samples')
     bin_dir = os.path.join(app.config['SERVER_DEMO_PATH'], 'bin')
     
     cores = [os.path.basename(f) for f in glob.glob(os.path.join(cores_dir, 'core_*'))]
+    tizen_samples = [os.path.basename(f) for f in glob.glob(os.path.join(tizen_dir, '*.tar.gz'))]
+    
+    # Merge regular cores and Tizen samples
+    all_cores = sorted(cores + tizen_samples)
+    
     bins = [os.path.basename(f) for f in glob.glob(os.path.join(bin_dir, '*')) if os.path.isfile(f)]
     
-    return jsonify({'cores': sorted(cores), 'bins': sorted(bins)})
+    return jsonify({'cores': all_cores, 'bins': sorted(bins)})
 
 @app.route('/analyze', methods=['POST'])
 def analyze():
@@ -53,7 +59,24 @@ def analyze():
             return jsonify({'error': 'Missing server file selection'}), 400
             
         core_path = os.path.join(app.config['SERVER_DEMO_PATH'], 'cores', core_name)
-        exec_path = os.path.join(app.config['SERVER_DEMO_PATH'], 'bin', bin_name)
+        if not os.path.exists(core_path):
+             # Try Tizen samples directory
+             tizen_path = os.path.join(app.config['SERVER_DEMO_PATH'], 'tizen_samples', core_name)
+             if os.path.exists(tizen_path):
+                 core_path = tizen_path
+        
+        # Binary selection logic needs similar fix or just use as is (Tizen doesn't need bin usually)
+        # But if user selected a binary, we use it. If not selected (likely for Tizen), we need dummy.
+        if not bin_name:
+             if core_name.endswith('.tar.gz'):
+                  bin_name = "dummy_exec_for_tizen"
+                  exec_path = os.path.join(app.config['UPLOAD_FOLDER'], bin_name)
+                  with open(exec_path, 'w') as f:
+                       f.write("dummy")
+             else:
+                  return jsonify({'error': 'Binary selection required for ELF'}), 400
+        else:
+             exec_path = os.path.join(app.config['SERVER_DEMO_PATH'], 'bin', bin_name)
         
     elif mode == 'upload':
         if 'upload_core' not in request.files or 'upload_bin' not in request.files:
@@ -62,17 +85,27 @@ def analyze():
         core_file = request.files['upload_core']
         bin_file = request.files['upload_bin']
         
-        if core_file.filename == '' or bin_file.filename == '':
+        if core_file.filename == '':
             return jsonify({'error': 'No selected file'}), 400
             
         core_filename = secure_filename(core_file.filename)
         bin_filename = secure_filename(bin_file.filename)
         
+        # Tizen Bundle Special Case: Binary is optional
+        if core_filename.endswith('.tar.gz') and bin_filename == '':
+             bin_filename = "dummy_exec_for_tizen"
+             # Create a dummy file for the script to reference
+             exec_path = os.path.join(app.config['UPLOAD_FOLDER'], bin_filename)
+             with open(exec_path, 'w') as f:
+                 f.write("dummy")
+        elif bin_filename == '':
+             return jsonify({'error': 'Binary file is required for ELF core dumps'}), 400
+        else:
+             exec_path = os.path.join(app.config['UPLOAD_FOLDER'], bin_filename)
+             bin_file.save(exec_path)
+
         core_path = os.path.join(app.config['UPLOAD_FOLDER'], core_filename)
-        exec_path = os.path.join(app.config['UPLOAD_FOLDER'], bin_filename)
-        
         core_file.save(core_path)
-        bin_file.save(exec_path)
         
         # Ensure helper scripts/permissions if needed, but for python script execution simple save is enough.
         # Make binary executable just in case GDB needs it? GDB usually handles it.
@@ -92,6 +125,10 @@ def analyze():
     
     return jsonify({'success': True, 'job_id': job_id})
 
+import sys
+
+
+
 @app.route('/api/stream/<job_id>')
 def stream_log(job_id):
     def generate():
@@ -100,8 +137,11 @@ def stream_log(job_id):
             yield "event: error\ndata: Job not found\n\n"
             return
 
-        cmd = ["python3", "-u", app.config['ANALYZER_SCRIPT'], "--core", job['core_path'], "--exec", job['exec_path']]
+        # Use sys.executable to ensure we use the same python interpreter (e.g. venv)
+        cmd = [sys.executable, "-u", app.config['ANALYZER_SCRIPT'], "--core", job['core_path'], "--exec", job['exec_path']]
         
+        print(f"[DEBUG] Executing command: {cmd}")
+
         # Merge stdout/stderr to capture everything
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         
@@ -109,13 +149,17 @@ def stream_log(job_id):
             # Check for report path line
             try:
                 line_content = line.strip()
+                # print(f"[DEBUG] Line: {line_content}") # verbose
                 if "Report saved to:" in line_content:
                     path = line_content.split("Report saved to:")[1].strip()
+                    print(f"[DEBUG] Captured Report Path: {path}")
                     job['report_path'] = path
                 if "JSON Report saved to:" in line_content:
                     json_path = line_content.split("JSON Report saved to:")[1].strip()
+                    print(f"[DEBUG] Captured JSON Path: {json_path}")
                     job['json_report_path'] = json_path
-            except:
+            except Exception as e:
+                print(f"[DEBUG] Error parsing line: {e}")
                 pass
             
             yield f"data: {line}\n\n"
