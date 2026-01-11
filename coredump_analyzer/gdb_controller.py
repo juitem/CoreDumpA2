@@ -11,8 +11,10 @@ logger = logging.getLogger(__name__)
 class GDBController:
     """Handles low-level communication with GDB via MI2."""
 
-    def __init__(self, gdb_path="gdb", mock=False):
+    def __init__(self, gdb_path="gdb", sysroot=None, solib_search_path=None, mock=False):
         self.gdb_path = gdb_path
+        self.sysroot = sysroot
+        self.solib_search_path = solib_search_path
         self.process = None
         self.lock = threading.Lock()
         self.mock = mock
@@ -36,6 +38,15 @@ class GDBController:
             logger.info("GDB started.")
             # Consume initial GDB greeting
             self._consume_output(timeout=1.0)
+            
+            # Set paths if provided
+            if self.sysroot:
+                logger.info(f"Setting sysroot to: {self.sysroot}")
+                self.send_command(f"-gdb-set sysroot {self.sysroot}")
+            
+            if self.solib_search_path:
+                logger.info(f"Setting solib-search-path to: {self.solib_search_path}")
+                self.send_command(f"-gdb-set solib-search-path {self.solib_search_path}")
         except FileNotFoundError:
             logger.error(f"GDB executable not found at '{self.gdb_path}'.")
             raise

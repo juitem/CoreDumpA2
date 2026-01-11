@@ -30,11 +30,19 @@ class AnalyzerStrategy(ABC):
 class GDBAnalyzerStrategy(AnalyzerStrategy):
     """Classic analysis strategy using GDB."""
 
-    def __init__(self, mock: bool = False):
+    def __init__(self, gdb_path="gdb", sysroot=None, solib_search_path=None, mock: bool = False):
+        self.gdb_path = gdb_path
+        self.sysroot = sysroot
+        self.solib_search_path = solib_search_path
         self.mock = mock
 
     def analyze(self, core_path: str, exec_path: str, context: Optional[AnalysisContext] = None) -> AnalysisContext:
-        controller = GDBController(mock=self.mock)
+        controller = GDBController(
+            gdb_path=self.gdb_path, 
+            sysroot=self.sysroot, 
+            solib_search_path=self.solib_search_path, 
+            mock=self.mock
+        )
         if context is None:
             context = AnalysisContext(controller, core_path, exec_path)
         else:
@@ -91,6 +99,12 @@ class GDBAnalyzerStrategy(AnalyzerStrategy):
 class TizenBundleStrategy(AnalyzerStrategy):
     """Hybrid analysis strategy for Tizen log bundles (.tar.gz)."""
     
+    def __init__(self, gdb_path="gdb", sysroot=None, solib_search_path=None, mock: bool = False):
+        self.gdb_path = gdb_path
+        self.sysroot = sysroot
+        self.solib_search_path = solib_search_path
+        self.mock = mock
+
     def analyze(self, core_path: str, exec_path: str, context: Optional[AnalysisContext] = None) -> AnalysisContext:
         # core_path is the .tar.gz bundle here
         if context is None:
@@ -122,7 +136,12 @@ class TizenBundleStrategy(AnalyzerStrategy):
                     # Verify if it's a real ELF or dummy
                     if self._is_valid_elf(inner_core_path):
                         logger.info("Valid ELF core detected. Launching GDB analysis...")
-                        gdb_strategy = GDBAnalyzerStrategy(mock=False) # Inherit mock setting?
+                        gdb_strategy = GDBAnalyzerStrategy(
+                            gdb_path=self.gdb_path,
+                            sysroot=self.sysroot,
+                            solib_search_path=self.solib_search_path,
+                            mock=self.mock
+                        )
                         context = gdb_strategy.analyze(inner_core_path, exec_path, context)
                     else:
                         logger.warning("Embedded core file is not a valid ELF (likely dummy). Skipping GDB.")

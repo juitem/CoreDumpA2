@@ -125,6 +125,10 @@ def analyze():
     
     return jsonify({'success': True, 'job_id': job_id})
 
+import sys
+
+
+
 @app.route('/api/stream/<job_id>')
 def stream_log(job_id):
     def generate():
@@ -133,8 +137,11 @@ def stream_log(job_id):
             yield "event: error\ndata: Job not found\n\n"
             return
 
-        cmd = ["python3", "-u", app.config['ANALYZER_SCRIPT'], "--core", job['core_path'], "--exec", job['exec_path']]
+        # Use sys.executable to ensure we use the same python interpreter (e.g. venv)
+        cmd = [sys.executable, "-u", app.config['ANALYZER_SCRIPT'], "--core", job['core_path'], "--exec", job['exec_path']]
         
+        print(f"[DEBUG] Executing command: {cmd}")
+
         # Merge stdout/stderr to capture everything
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         
@@ -142,13 +149,17 @@ def stream_log(job_id):
             # Check for report path line
             try:
                 line_content = line.strip()
+                # print(f"[DEBUG] Line: {line_content}") # verbose
                 if "Report saved to:" in line_content:
                     path = line_content.split("Report saved to:")[1].strip()
+                    print(f"[DEBUG] Captured Report Path: {path}")
                     job['report_path'] = path
                 if "JSON Report saved to:" in line_content:
                     json_path = line_content.split("JSON Report saved to:")[1].strip()
+                    print(f"[DEBUG] Captured JSON Path: {json_path}")
                     job['json_report_path'] = json_path
-            except:
+            except Exception as e:
+                print(f"[DEBUG] Error parsing line: {e}")
                 pass
             
             yield f"data: {line}\n\n"
